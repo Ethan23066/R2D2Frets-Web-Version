@@ -37,11 +37,13 @@ let hits = 0;
 let misses = 0;
 let keyboardHeld = Array(5).fill(false);
 let gamepadHeld = Array(5).fill(false);
+let pointerHeld = Array(5).fill(false);
 let held = Array(5).fill(false);
 let justPressed = Array(5).fill(false);
 let strumPressed = false;
 let previousGamepadStrum = false;
 let hitLabelTimer;
+const activePointers = new Map();
 
 function showScreen(name) {
   menu.hidden = name !== "menu";
@@ -165,8 +167,11 @@ function loadDemo() {
 function setLaneSource(lane, source, isDown) {
   const wasHeld = held[lane];
   if (source === "keyboard") keyboardHeld[lane] = isDown;
-  else gamepadHeld[lane] = isDown;
-  held[lane] = keyboardHeld[lane] || gamepadHeld[lane];
+  else if (source === "gamepad") gamepadHeld[lane] = isDown;
+  else pointerHeld[lane] = isDown;
+  held[lane] = keyboardHeld[lane] || gamepadHeld[lane] || pointerHeld[lane];
+  const control = document.querySelector(`#touchControls [data-lane="${lane}"]`);
+  control?.setAttribute("aria-pressed", String(held[lane]));
   if (!wasHeld && held[lane]) justPressed[lane] = true;
 }
 
@@ -215,8 +220,10 @@ async function startGame() {
   chart = chart.map((note) => ({ ...note, hit: false, missed: false }));
   keyboardHeld.fill(false);
   gamepadHeld.fill(false);
+  pointerHeld.fill(false);
   held.fill(false);
   justPressed.fill(false);
+  activePointers.clear();
   strumPressed = false;
   previousGamepadStrum = false;
   showScreen("game");
@@ -332,7 +339,7 @@ function drawBoard(songMs) {
   context.fillStyle = background;
   context.fillRect(0, 0, width, height);
 
-  const touchLayout = matchMedia("(max-width: 850px), (pointer: coarse)").matches;
+  const touchLayout = matchMedia("(max-width: 850px), (any-pointer: coarse)").matches;
   const centerX = width * 0.5;
   const horizon = height * 0.12;
   const hitY = height * (touchLayout ? 0.65 : 0.80);
@@ -507,6 +514,7 @@ function setupTouchControls() {
     button.dataset.lane = String(lane);
     button.style.setProperty("--lane-color", palettes[settings.palette][lane]);
     button.setAttribute("aria-label", `Frette ${lane + 1}`);
+    button.setAttribute("aria-pressed", "false");
     button.textContent = String(lane + 1);
     container.append(button);
   }
@@ -517,20 +525,64 @@ function setupTouchControls() {
   strum.setAttribute("aria-label", "Gratter");
   strum.textContent = "↕";
   container.append(strum);
+
+  const releasePointer = (pointerId) => {
+    if (!activePointers.has(pointerId)) return;
+    const lane = activePointers.get(pointerId);
+    activePointers.delete(pointerId);
+    if (lane === "strum") {
+      strum.setAttribute("aria-pressed", String(Array.from(activePointers.values()).includes("strum")));
+      return;
+    }
+    const laneStillPressed = Array.from(activePointers.values()).includes(lane);
+    setLaneSource(lane, "pointer", laneStillPressed);
+  };
+
   container.addEventListener("pointerdown", (event) => {
     const target = event.target.closest("button");
-    if (!target || state !== "playing") return;
+    if (!target || state !== "playing" || (event.pointerType === "mouse" && event.button !== 0)) return;
     event.preventDefault();
-    target.setPointerCapture(event.pointerId);
-    if (target.dataset.lane !== undefined) setLaneSource(Number(target.dataset.lane), "keyboard", true);
-    if (target.dataset.strum) strumPressed = true;
+    if (target.dataset.lane !== undefined) {
+      const lane = Number(target.dataset.lane);
+      activePointers.set(event.pointerId, lane);
+      setLaneSource(lane, "pointer", true);
+    }
+    if (target.dataset.strum) {
+      activePointers.set(event.pointerId, "strum");
+      target.setAttribute("aria-pressed", "true");
+      strumPressed = true;
+    }
   });
-  const release = (event) => {
-    const target = event.target.closest("button");
-    if (target?.dataset.lane !== undefined) setLaneSource(Number(target.dataset.lane), "keyboard", false);
-  };
-  container.addEventListener("pointerup", release);
-  container.addEventListener("pointercancel", release);
+
+  window.addEventListener("pointerup", (event) => releasePointer(event.pointerId));
+  window.addEventListener("pointercancel", (event) => releasePointer(event.pointerId));
+
+  if (!("PointerEvent" in window)) {
+    container.addEventListener("touchstart", (event) => {
+      if (state !== "playing") return;
+      event.preventDefault();
+      for (const touch of event.changedTouches) {
+        const target = document.elementFromPoint(touch.clientX, touch.clientY)?.closest("button");
+        if (target?.dataset.lane !== undefined) {
+          const lane = Number(target.dataset.lane);
+          const touchId = `touch-${touch.identifier}`;
+          activePointers.set(touchId, lane);
+          setLaneSource(lane, "pointer", true);
+        }
+        if (target?.dataset.strum) {
+          activePointers.set(`touch-${touch.identifier}`, "strum");
+          target.setAttribute("aria-pressed", "true");
+          strumPressed = true;
+        }
+      }
+    }, { passive: false });
+
+    const releaseTouch = (event) => {
+      for (const touch of event.changedTouches) releasePointer(`touch-${touch.identifier}`);
+    };
+    window.addEventListener("touchend", releaseTouch);
+    window.addEventListener("touchcancel", releaseTouch);
+  }
 }
 
 window.addEventListener("keydown", (event) => {
@@ -553,7 +605,10 @@ window.addEventListener("keyup", (event) => {
 window.addEventListener("blur", () => {
   keyboardHeld.fill(false);
   gamepadHeld.fill(false);
+  pointerHeld.fill(false);
   held.fill(false);
+  activePointers.clear();
+  for (const button of $("#touchControls").querySelectorAll("button")) button.setAttribute("aria-pressed", "false");
   if (state === "playing") togglePause();
 });
 window.addEventListener("resize", () => {
