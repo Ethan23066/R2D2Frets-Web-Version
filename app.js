@@ -5,10 +5,10 @@ const result = $("#result");
 const canvas = $("#gameCanvas");
 const context = canvas.getContext("2d");
 const palettes = [
-  ["#56d36c", "#eb3d72", "#f4cf4b", "#5aa5f5", "#f57d38"],
-  ["#0af0b2", "#fa3b96", "#f6ed42", "#43a0ff", "#a94bf4"],
-  ["#2896ff", "#edf1f7", "#55dcec", "#7e91c9", "#ffb12d"],
-  ["#20d9fb", "#4b76ff", "#f2f2f2", "#ff8131", "#f5252f"],
+  ["#26d94f", "#e62f37", "#f4d322", "#2678ed", "#f0782b"],
+  ["#18f2b0", "#f92e92", "#f6eb28", "#328fff", "#ae42f5"],
+  ["#258cf2", "#edf1f7", "#27cde0", "#798ecb", "#ffb128"],
+  ["#18d9f5", "#4074f5", "#f4f4f4", "#ff7b32", "#f12734"],
 ];
 const laneKeys = ["1", "2", "3", "4", "5"];
 const hitWindowMs = 150;
@@ -39,7 +39,6 @@ let keyboardHeld = Array(5).fill(false);
 let gamepadHeld = Array(5).fill(false);
 let held = Array(5).fill(false);
 let justPressed = Array(5).fill(false);
-let strumHeld = false;
 let strumPressed = false;
 let previousGamepadStrum = false;
 let hitLabelTimer;
@@ -172,15 +171,14 @@ function setLaneSource(lane, source, isDown) {
 }
 
 function updateGamepad() {
-  const pads = navigator.getGamepads?.() || [];
+  const pads = Array.from(navigator.getGamepads?.() || []).filter(Boolean);
+  const padLanes = Array(5).fill(false);
   let strumNow = false;
   for (const pad of pads) {
-    if (!pad) continue;
-    for (let lane = 0; lane < 5; lane++) {
-      setLaneSource(lane, "gamepad", Boolean(pad.buttons[lane]?.pressed));
-    }
+    for (let lane = 0; lane < 5; lane++) padLanes[lane] ||= Boolean(pad.buttons[lane]?.pressed);
     strumNow ||= Boolean(pad.buttons[6]?.pressed || pad.buttons[7]?.pressed || pad.buttons[12]?.pressed || pad.buttons[13]?.pressed);
   }
+  for (let lane = 0; lane < 5; lane++) setLaneSource(lane, "gamepad", padLanes[lane]);
   if (strumNow && !previousGamepadStrum) strumPressed = true;
   previousGamepadStrum = strumNow;
 }
@@ -222,6 +220,7 @@ async function startGame() {
   strumPressed = false;
   previousGamepadStrum = false;
   showScreen("game");
+  $("#pauseButton").hidden = false;
   $("#pauseButton").textContent = "Ⅱ";
   resizeCanvas();
   playFrom(0);
@@ -258,7 +257,7 @@ function gameLoop() {
       misses++;
       combo = 0;
       multiplier = 1;
-      showHit("MISS", "#eb3d72");
+      showHit("MISS", "#e62f37");
       continue;
     }
     const inputMatches = settings.strum ? strummed && held[note.lane] : inputs[note.lane];
@@ -301,57 +300,165 @@ function showHit(text, color) {
   hitLabelTimer = setTimeout(() => label.classList.remove("visible"), 180);
 }
 
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function deckWidthAt(y, horizon, hitY, width) {
+  const progress = clamp((y - horizon) / (hitY - horizon), 0, 1);
+  return width * (0.32 + progress * 0.56);
+}
+
+function traceDeckPath(centerX, horizon, hitY, width) {
+  const top = deckWidthAt(horizon, horizon, hitY, width);
+  const bottom = deckWidthAt(hitY, horizon, hitY, width);
+  context.beginPath();
+  context.moveTo(centerX - top / 2, horizon);
+  context.lineTo(centerX + top / 2, horizon);
+  context.lineTo(centerX + bottom / 2, hitY);
+  context.lineTo(centerX - bottom / 2, hitY);
+  context.closePath();
+}
+
 function drawBoard(songMs) {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
+  const now = audioContext.currentTime;
   context.clearRect(0, 0, width, height);
-  context.fillStyle = "#090711";
+  const background = context.createLinearGradient(0, 0, 0, height);
+  background.addColorStop(0, "#111720");
+  background.addColorStop(0.5, "#080b11");
+  background.addColorStop(1, "#050609");
+  context.fillStyle = background;
   context.fillRect(0, 0, width, height);
-  const laneWidth = Math.min(116, width * 0.16);
-  const boardWidth = laneWidth * 5;
-  const left = (width - boardWidth) / 2;
+
   const touchLayout = matchMedia("(max-width: 850px), (pointer: coarse)").matches;
-  const hitY = height * (touchLayout ? 0.68 : 0.82);
+  const centerX = width * 0.5;
+  const horizon = height * 0.12;
+  const hitY = height * (touchLayout ? 0.65 : 0.80);
   const colors = palettes[settings.palette];
 
-  context.fillStyle = "#15111e";
-  context.fillRect(left - 12, 0, boardWidth + 24, height);
-  for (let lane = 0; lane < 5; lane++) {
-    const x = left + lane * laneWidth;
-    context.fillStyle = lane % 2 ? "rgba(255,255,255,.018)" : "rgba(255,255,255,.032)";
-    context.fillRect(x, 0, laneWidth, height);
-    context.strokeStyle = "rgba(255,255,255,.08)";
-    context.beginPath();
-    context.moveTo(x + laneWidth, 0);
-    context.lineTo(x + laneWidth, height);
-    context.stroke();
-    context.fillStyle = held[lane] ? colors[lane] : "rgba(255,255,255,.09)";
-    context.beginPath();
-    context.roundRect(x + laneWidth * 0.18, hitY - 25, laneWidth * 0.64, 50, 10);
-    context.fill();
+  const ambient = context.createRadialGradient(centerX, horizon, 0, centerX, horizon, width * 0.62);
+  ambient.addColorStop(0, "rgba(52,126,180,.14)");
+  ambient.addColorStop(1, "rgba(4,7,12,0)");
+  context.fillStyle = ambient;
+  context.fillRect(0, 0, width, height);
+
+  for (let bar = 0; bar < 26; bar++) {
+    const barWidth = width / 26;
+    const wave = 0.25 + 0.75 * Math.abs(Math.sin(now * 3.2 + bar * 0.55) * Math.cos(now * 1.9 - bar * 0.3));
+    const barHeight = (18 + wave * 52) * (touchLayout ? 0.55 : 1);
+    const color = colors[bar % 5];
+    context.fillStyle = `${color}22`;
+    context.fillRect(bar * barWidth + 2, height - barHeight, Math.max(1, barWidth - 4), barHeight);
   }
-  context.strokeStyle = "rgba(255,255,255,.30)";
-  context.lineWidth = 2;
+
+  context.save();
+  context.shadowColor = "rgba(0,0,0,.65)";
+  context.shadowBlur = 28;
+  context.fillStyle = "#090c12";
+  traceDeckPath(centerX, horizon, hitY, width);
+  context.fill();
+  context.restore();
+
+  const deckFill = context.createLinearGradient(0, horizon, 0, hitY);
+  deckFill.addColorStop(0, "#111722");
+  deckFill.addColorStop(1, "#1a1d24");
+  context.fillStyle = deckFill;
+  traceDeckPath(centerX, horizon, hitY, width);
+  context.fill();
+
+  const upperWidth = deckWidthAt(horizon, horizon, hitY, width);
+  const lowerWidth = deckWidthAt(hitY, horizon, hitY, width);
+  context.strokeStyle = "rgba(220,225,235,.42)";
+  context.lineWidth = touchLayout ? 2 : 3;
   context.beginPath();
-  context.moveTo(left, hitY);
-  context.lineTo(left + boardWidth, hitY);
+  context.moveTo(centerX - upperWidth / 2, horizon);
+  context.lineTo(centerX - lowerWidth / 2, hitY + 2);
+  context.moveTo(centerX + upperWidth / 2, horizon);
+  context.lineTo(centerX + lowerWidth / 2, hitY + 2);
   context.stroke();
+
+  for (let lane = 0; lane <= 5; lane++) {
+    const fraction = lane / 5 - 0.5;
+    context.strokeStyle = lane === 0 || lane === 5 ? "rgba(204,210,220,.24)" : "rgba(190,198,212,.23)";
+    context.lineWidth = lane === 0 || lane === 5 ? 2 : 1;
+    context.beginPath();
+    context.moveTo(centerX + fraction * upperWidth, horizon);
+    context.lineTo(centerX + fraction * lowerWidth, hitY);
+    context.stroke();
+  }
+
+  const gridPhase = ((songMs % 720) + 720) % 720 / 720;
+  for (let index = 0; index < 13; index++) {
+    const progress = (index + gridPhase) / 13;
+    if (progress > 1) continue;
+    const y = horizon + progress * (hitY - horizon);
+    const halfWidth = deckWidthAt(y, horizon, hitY, width) / 2;
+    context.strokeStyle = progress > 0.94 ? "rgba(245,198,48,.65)" : "rgba(183,195,211,.18)";
+    context.lineWidth = progress > 0.94 ? 2 : 1;
+    context.beginPath();
+    context.moveTo(centerX - halfWidth, y);
+    context.lineTo(centerX + halfWidth, y);
+    context.stroke();
+  }
 
   for (const note of chart) {
     if (note.hit || note.missed) continue;
     const remaining = note.time - songMs;
     if (remaining < -hitWindowMs || remaining > travelTimeMs) continue;
-    const y = hitY - remaining / travelTimeMs * (hitY - 68);
-    const lane = note.lane;
-    const x = left + lane * laneWidth + laneWidth * 0.15;
-    context.shadowBlur = 18;
-    context.shadowColor = colors[lane];
-    context.fillStyle = colors[lane];
+    const progress = clamp(1 - remaining / travelTimeMs, 0, 1);
+    const y = horizon + progress * (hitY - horizon);
+    const laneWidth = deckWidthAt(y, horizon, hitY, width) / 5;
+    const laneCenter = centerX + ((note.lane + 0.5) / 5 - 0.5) * deckWidthAt(y, horizon, hitY, width);
+    const gemWidth = laneWidth * 0.72;
+    const gemHeight = 17 + progress * 18;
+    const color = colors[note.lane];
+
+    context.save();
+    context.shadowColor = color;
+    context.shadowBlur = 18 * (0.65 + progress * 0.35);
+    context.fillStyle = color;
     context.beginPath();
-    context.roundRect(x, y - 20, laneWidth * 0.70, 40, 10);
+    context.roundRect(laneCenter - gemWidth / 2, y - gemHeight / 2, gemWidth, gemHeight, 7);
     context.fill();
     context.shadowBlur = 0;
+    context.fillStyle = "rgba(255,255,255,.82)";
+    context.fillRect(laneCenter - gemWidth * 0.32, y - gemHeight * 0.35, gemWidth * 0.64, Math.max(2, gemHeight * 0.12));
+    context.restore();
   }
+
+  for (let lane = 0; lane < 5; lane++) {
+    const laneWidth = lowerWidth / 5;
+    const laneCenter = centerX + ((lane + 0.5) / 5 - 0.5) * lowerWidth;
+    const padWidth = laneWidth * 0.72;
+    const padHeight = touchLayout ? 24 : 34;
+    context.save();
+    context.shadowColor = colors[lane];
+    context.shadowBlur = held[lane] ? 22 : 8;
+    context.fillStyle = colors[lane];
+    context.globalAlpha = held[lane] ? 1 : 0.62;
+    context.beginPath();
+    context.roundRect(laneCenter - padWidth / 2, hitY - padHeight / 2, padWidth, padHeight, 8);
+    context.fill();
+    context.globalAlpha = 1;
+    context.fillStyle = "rgba(255,255,255,.84)";
+    context.fillRect(laneCenter - padWidth * 0.34, hitY - padHeight * 0.30, padWidth * 0.68, 2);
+    context.restore();
+  }
+
+  context.strokeStyle = "rgba(255,255,255,.9)";
+  context.lineWidth = 2;
+  context.beginPath();
+  context.moveTo(centerX - lowerWidth / 2, hitY);
+  context.lineTo(centerX + lowerWidth / 2, hitY);
+  context.stroke();
+
+  const progress = clamp(songMs / Math.max(1, audioBuffer.duration * 1000), 0, 1);
+  context.fillStyle = "rgba(185,196,211,.22)";
+  context.fillRect(0, 4, width, 3);
+  context.fillStyle = "#35c8f2";
+  context.fillRect(0, 4, width * progress, 3);
 }
 
 function updateHud() {
@@ -420,8 +527,7 @@ function setupTouchControls() {
   });
   const release = (event) => {
     const target = event.target.closest("button");
-    if (!target) return;
-    if (target.dataset.lane !== undefined) setLaneSource(Number(target.dataset.lane), "keyboard", false);
+    if (target?.dataset.lane !== undefined) setLaneSource(Number(target.dataset.lane), "keyboard", false);
   };
   container.addEventListener("pointerup", release);
   container.addEventListener("pointercancel", release);
@@ -434,10 +540,7 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     setLaneSource(lane, "keyboard", true);
   }
-  if ((event.key === "Enter" || event.key === " ") && !event.repeat) {
-    strumHeld = true;
-    strumPressed = true;
-  }
+  if ((event.key === "Enter" || event.key === " ") && !event.repeat) strumPressed = true;
   if (event.key === "Escape") {
     event.preventDefault();
     togglePause();
@@ -446,7 +549,6 @@ window.addEventListener("keydown", (event) => {
 window.addEventListener("keyup", (event) => {
   const lane = laneKeys.indexOf(event.key);
   if (lane >= 0) setLaneSource(lane, "keyboard", false);
-  if (event.key === "Enter" || event.key === " ") strumHeld = false;
 });
 window.addEventListener("blur", () => {
   keyboardHeld.fill(false);
