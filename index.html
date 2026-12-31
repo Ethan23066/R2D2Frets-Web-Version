@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090611">
+  <title>R2D2Frets — Web Version</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./"><span class="brand-mark">R2</span><span><strong>R2D2FRETS</strong><small>WEB VERSION</small></span></a>
+    <button id="settingsButton" class="icon-button" aria-label="Paramètres">⚙</button>
+  </header>
+
+  <main>
+    <section id="menu" class="menu-screen">
+      <div class="hero-copy">
+        <p class="eyebrow">R2D2 ENGINE · BROWSER EDITION</p>
+        <h1>Attrape chaque<br><span>note.</span></h1>
+        <p>Charge une musique et transforme-la en partition directement dans ton navigateur.</p>
+      </div>
+
+      <div class="menu-card">
+        <label id="uploadZone" class="upload-zone">
+          <input id="audioFile" type="file" accept="audio/*">
+          <span class="upload-icon">＋</span>
+          <span><strong id="songName">Ajouter une musique</strong><small id="songHint">MP3, WAV, OGG ou M4A</small></span>
+        </label>
+        <div class="quick-actions">
+          <button id="demoButton" class="secondary-button">Essayer la démo</button>
+          <button id="startButton" class="primary-button" disabled><span>Lancer</span><b>▶</b></button>
+        </div>
+        <div id="analyzing" class="analyzing" hidden><span class="spinner"></span><span id="analysisText">Analyse…</span></div>
+        <div class="controls-preview"><span>Frettes</span><div class="key-row"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd></div></div>
+      </div>
+    </section>
+
+    <section id="game" class="game-screen" hidden>
+      <canvas id="gameCanvas"></canvas>
+      <div class="game-hud"><div><small>SCORE</small><strong id="score">0</strong></div><div><small>COMBO</small><strong id="combo">0×</strong></div><div><small>MULTI</small><strong id="multiplier">x1</strong></div></div>
+      <button id="pauseButton" class="pause-button" aria-label="Pause">Ⅱ</button>
+      <div id="hitLabel" class="hit-label"></div>
+    </section>
+
+    <section id="result" class="result-screen" hidden>
+      <div class="result-card">
+        <p class="eyebrow">PARTIE TERMINÉE</p><h2 id="resultTitle">Nice run!</h2>
+        <div class="result-grid"><div><small>SCORE</small><strong id="finalScore">0</strong></div><div><small>PRÉCISION</small><strong id="accuracy">0%</strong></div><div><small>MAX COMBO</small><strong id="maxCombo">0</strong></div></div>
+        <button id="replayButton" class="primary-button"><span>Rejouer</span><b>↻</b></button>
+        <button id="menuButton" class="secondary-button">Retour au menu</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="settingsDialog">
+    <form method="dialog">
+      <div class="dialog-head"><h2>Paramètres</h2><button class="icon-button" value="cancel">×</button></div>
+      <label>Décalage audio <output id="offsetOutput">0 ms</output><input id="offsetInput" type="range" min="-300" max="300" step="10" value="0"></label>
+      <label class="toggle-row"><span>Mode gratte</span><input id="strumInput" type="checkbox"></label>
+      <label>Palette <select id="paletteInput"><option value="0">Arcade</option><option value="1">Cyber</option><option value="2">Glacier</option><option value="3">Néon</option></select></label>
+    </form>
+  </dialog>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
