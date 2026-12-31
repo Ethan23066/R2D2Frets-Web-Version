@@ -1,25 +1,512 @@
-const $=(s)=>document.querySelector(s);const menu=$("#menu"),game=$("#game"),result=$("#result"),canvas=$("#gameCanvas"),ctx=canvas.getContext("2d");
-const palettes=[["#56d36c","#eb3d72","#f4cf4b","#5aa5f5","#f57d38"],["#0af0b2","#fa3b96","#f6ed42","#43a0ff","#a94bf4"],["#2896ff","#edf1f7","#55dcec","#7e91c9","#ffb12d"],["#20d9fb","#4b76ff","#f2f2f2","#ff8131","#f5252f"]];
-const settings={offset:Number(localStorage.getItem("r2d2-offset")||0),strum:localStorage.getItem("r2d2-strum")=== "true",palette:Number(localStorage.getItem("r2d2-palette")||0)};
-let audioContext,audioBuffer,audioSource,chart=[],state="menu",startTime=0,pausedTime=0,pausedAt=0,frame,held=[0,0,0,0,0],pressed=[0,0,0,0,0],strumPressed=false,score=0,combo=0,maxCombo=0,multiplier=1,hits=0,misses=0;
-const hitWindow=150,travelTime=2600;
-function show(screen){menu.hidden=screen!=="menu";game.hidden=screen!=="game";result.hidden=screen!=="result"}
-async function decode(file){audioContext||=new(window.AudioContext||window.webkitAudioContext);return await audioContext.decodeAudioData(await file.arrayBuffer())}
-function analyze(buffer){const sr=buffer.sampleRate,channels=Math.min(2,buffer.numberOfChannels),frame=Math.floor(sr*.02),count=Math.floor(buffer.length/frame),data=Array.from({length:channels},(_,c)=>buffer.getChannelData(c)),energies=new Float32Array(count);for(let i=0;i<count;i++){let sum=0,start=i*frame;for(let j=0;j<frame;j+=4){let sample=0;for(let c=0;c<channels;c++)sample+=data[c][start+j]||0;sum+=sample*sample/channels}energies[i]=sum/(frame/4)}let average=0,last=-280,notes=[];for(let i=1;i<count;i++){let time=i*frame/sr*1000;average=average*.992+energies[i]*.008;if(energies[i]>average*1.18&&energies[i]>energies[i-1]*1.12&&time-last>=280){notes.push({time,lane:notes.length%5,duration:energies[i]>average*2.4?260:0,hit:false,missed:false});last=time}}return notes.filter(n=>n.time>900).slice(0,500)}
-async function loadFile(file){$("#analyzing").hidden=false;$("#startButton").disabled=true;$("#analysisText").textContent="Décodage du morceau…";try{audioBuffer=await decode(file);await new Promise(r=>requestAnimationFrame(r));$("#analysisText").textContent="Détection des notes…";chart=analyze(audioBuffer);const name=file.name.replace(/\.[^.]+$/,"").replace(/[_-]+/g," ");$("#songName").textContent=name||"Musique";$("#songHint").textContent=`${chart.length} notes détectées`;$("#startButton").disabled=chart.length<3}catch(e){console.error(e);$("#songName").textContent="Format non pris en charge";$("#songHint").textContent="Choisis un autre fichier"}finally{$("#analyzing").hidden=true}}
-async function loadDemo(){try{const r=await fetch("assets-test.wav");if(!r.ok)throw Error("Démo introuvable");await loadFile(new File([await r.blob()],"test.wav",{type:"audio/wav"}))}catch(e){console.error(e);$("#songHint").textContent="Impossible de charger la démo"}}
-function resize(){const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);canvas.width=r.width*d;canvas.height=r.height*d;ctx.setTransform(d,0,0,d,0,0)}
-function songPosition(){return (audioContext.currentTime-startTime-pausedTime)*1000-settings.offset}
-function start(){if(!audioBuffer||chart.length<3)return;state="playing";score=combo=maxCombo=hits=misses=0;multiplier=1;pausedTime=0;chart=chart.map(n=>({...n,hit:false,missed:false}));show("game");resize();audioContext.resume();audioSource?.stop();audioSource=audioContext.createBufferSource();audioSource.buffer=audioBuffer;audioSource.connect(audioContext.destination);startTime=audioContext.currentTime;audioSource.start(0);audioSource.onended=()=>{if(state=== "playing")finish()};updateHud();frame=requestAnimationFrame(loop)}
-function loop(){if(state!=="playing")return;const song=songPosition();pollGamepad();for(const n of chart){if(!n.hit&&!n.missed&&song>n.time+hitWindow){n.missed=true;misses++;combo=0;multiplier=1;hit("MISS","#eb3d72")}if(!n.hit&&!n.missed&&Math.abs(n.time-song)<=hitWindow){let ok=pressed[n.lane];if(settings.strum)ok=ok&&strumPressed;if(ok)hitNote(n,Math.abs(n.time-song))}}draw(song);updateHud();pressed=[0,0,0,0,0];frame=requestAnimationFrame(loop)}
-function pollGamepad(){for(const pad of(navigator.getGamepads?.()||[])){if(!pad)continue;for(let i=0;i<5;i++)if(pad.buttons[i]?.pressed)held[i]=1}}
-function hitNote(n,error){n.hit=true;hits++;combo++;maxCombo=Math.max(maxCombo,combo);multiplier=Math.min(4,1+Math.floor(combo/10));const tier=error<=22?3:error<=55?2:error<=100?1:0;score+=( [40,80,150,250][tier])*multiplier;hit(tier===3?"PERFECT":tier===2?"GREAT":tier===1?"GOOD":"OK",palettes[settings.palette][n.lane])}
-let hitTimer;function hit(text,color){const l=$("#hitLabel");l.textContent=text;l.style.color=color;l.classList.add("visible");clearTimeout(hitTimer);hitTimer=setTimeout(()=>l.classList.remove("visible"),180)}
-function draw(song){const w=canvas.clientWidth,h=canvas.clientHeight;ctx.clearRect(0,0,w,h);ctx.fillStyle="#090711";ctx.fillRect(0,0,w,h);const laneW=Math.min(116,w*.16),board=laneW*5,left=(w-board)/2,hitY=h*.82,colors=palettes[settings.palette];ctx.fillStyle="#15111e";ctx.fillRect(left-12,0,board+24,h);for(let i=0;i<5;i++){const x=left+i*laneW;ctx.fillStyle=i%2?"rgba(255,255,255,.018)":"rgba(255,255,255,.032)";ctx.fillRect(x,0,laneW,h);ctx.fillStyle=held[i]?colors[i]:"rgba(255,255,255,.09)";ctx.beginPath();ctx.roundRect(x+laneW*.18,hitY-28,laneW*.64,56,10);ctx.fill()}ctx.strokeStyle="rgba(255,255,255,.24)";ctx.beginPath();ctx.moveTo(left,hitY);ctx.lineTo(left+board,hitY);ctx.stroke();for(const n of chart){if(n.hit||n.missed)continue;const elapsed=n.time-song;if(elapsed<-hitWindow||elapsed>travelTime)continue;const y=hitY-(elapsed/travelTime)*(hitY-70),lane=n.lane,x=left+lane*laneW+laneW*.15;ctx.shadowBlur=18;ctx.shadowColor=colors[lane];ctx.fillStyle=colors[lane];ctx.beginPath();ctx.roundRect(x,y-22,laneW*.70,44,11);ctx.fill();ctx.shadowBlur=0}}
-function updateHud(){ $("#score").textContent=score.toLocaleString("fr-FR");$("#combo").textContent=`${combo}×`;$("#multiplier").textContent=`x${multiplier}` }
-function finish(){if(state!=="playing")return;state="result";cancelAnimationFrame(frame);const total=hits+misses,accuracy=total?Math.round(hits/total*100):0;$("#resultTitle").textContent=accuracy>=90?"Legendary!":accuracy>=70?"Nice run!":"Keep going!";$("#finalScore").textContent=score.toLocaleString("fr-FR");$("#accuracy").textContent=`${accuracy}%`;$("#maxCombo").textContent=maxCombo;show("result")}
-function togglePause(){if(state=== "playing"){state="paused";pausedAt=audioContext.currentTime;audioSource.stop();$("#pauseButton").textContent="▶"}else if(state=== "paused"){pausedTime+=audioContext.currentTime-pausedAt;const position=songPosition();state="playing";audioSource=audioContext.createBufferSource();audioSource.buffer=audioBuffer;audioSource.connect(audioContext.destination);audioSource.start(0,Math.max(0,position/1000));startTime=audioContext.currentTime-position/1000;$("#pauseButton").textContent="Ⅱ";frame=requestAnimationFrame(loop)}}
-window.addEventListener("keydown",e=>{if(state!=="playing")return;const lane=["1","2","3","4","5"].indexOf(e.key);if(lane>=0){held[lane]=1;pressed[lane]=1}if(e.key=== "Enter"||e.key=== " ")strumPressed=true;if(e.key=== "Escape")togglePause()});window.addEventListener("keyup",e=>{const lane=["1","2","3","4","5"].indexOf(e.key);if(lane>=0)held[lane]=0;if(e.key=== "Enter"||e.key=== " ")strumPressed=false});window.addEventListener("resize",()=>{if(state=== "playing")resize()});
-$("#audioFile").addEventListener("change",e=>{if(e.target.files[0])loadFile(e.target.files[0])});const zone=$("#uploadZone");for(const ev of["dragenter","dragover"]){zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.add("dragging")})}for(const ev of["dragleave","drop"]){zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.remove("dragging")})}zone.addEventListener("drop",e=>{if(e.dataTransfer.files[0])loadFile(e.dataTransfer.files[0])});
-$("#demoButton").addEventListener("click",loadDemo);$("#startButton").addEventListener("click",start);$("#replayButton").addEventListener("click",start);$("#menuButton").addEventListener("click",()=>{show("menu");state="menu"});$("#pauseButton").addEventListener("click",togglePause);
-$("#settingsButton").addEventListener("click",()=>{$("#offsetInput").value=settings.offset;$("#offsetOutput").textContent=`${settings.offset} ms`;$("#strumInput").checked=settings.strum;$("#paletteInput").value=settings.palette;$("#settingsDialog").showModal()});$("#offsetInput").addEventListener("input",e=>{settings.offset=Number(e.target.value);$("#offsetOutput").textContent=`${settings.offset} ms`;localStorage.setItem("r2d2-offset",settings.offset)});$("#strumInput").addEventListener("change",e=>{settings.strum=e.target.checked;localStorage.setItem("r2d2-strum",settings.strum)});$("#paletteInput").addEventListener("change",e=>{settings.palette=Number(e.target.value);localStorage.setItem("r2d2-palette",settings.palette)});
+const $ = (selector) => document.querySelector(selector);
+const menu = $("#menu");
+const game = $("#game");
+const result = $("#result");
+const canvas = $("#gameCanvas");
+const context = canvas.getContext("2d");
+const palettes = [
+  ["#56d36c", "#eb3d72", "#f4cf4b", "#5aa5f5", "#f57d38"],
+  ["#0af0b2", "#fa3b96", "#f6ed42", "#43a0ff", "#a94bf4"],
+  ["#2896ff", "#edf1f7", "#55dcec", "#7e91c9", "#ffb12d"],
+  ["#20d9fb", "#4b76ff", "#f2f2f2", "#ff8131", "#f5252f"],
+];
+const laneKeys = ["1", "2", "3", "4", "5"];
+const hitWindowMs = 150;
+const travelTimeMs = 2600;
+const settings = {
+  offset: Number(localStorage.getItem("r2d2-offset") || 0),
+  strum: localStorage.getItem("r2d2-strum") === "true",
+  palette: Math.min(3, Math.max(0, Number(localStorage.getItem("r2d2-palette") || 0))),
+};
+
+let audioContext;
+let audioBuffer;
+let audioSource;
+let chart = [];
+let state = "menu";
+let sourcePositionMs = 0;
+let sourceStartedAt = 0;
+let animationFrame = 0;
+let lastFrameAt = 0;
+let sustainPoints = 0;
+let score = 0;
+let combo = 0;
+let maxCombo = 0;
+let multiplier = 1;
+let hits = 0;
+let misses = 0;
+let keyboardHeld = Array(5).fill(false);
+let gamepadHeld = Array(5).fill(false);
+let held = Array(5).fill(false);
+let justPressed = Array(5).fill(false);
+let strumHeld = false;
+let strumPressed = false;
+let previousGamepadStrum = false;
+let hitLabelTimer;
+
+function showScreen(name) {
+  menu.hidden = name !== "menu";
+  game.hidden = name !== "game";
+  result.hidden = name !== "result";
+}
+
+function getAudioContext() {
+  audioContext ||= new (window.AudioContext || window.webkitAudioContext)();
+  return audioContext;
+}
+
+function analyzeAudio(buffer) {
+  const sampleRate = buffer.sampleRate;
+  const channelCount = Math.min(buffer.numberOfChannels, 2);
+  const frameSize = Math.max(256, Math.floor(sampleRate * 0.02));
+  const frameCount = Math.floor(buffer.length / frameSize);
+  const channels = Array.from({ length: channelCount }, (_, index) => buffer.getChannelData(index));
+  const energy = new Float32Array(frameCount);
+
+  for (let frame = 0; frame < frameCount; frame++) {
+    const offset = frame * frameSize;
+    let total = 0;
+    for (let sample = 0; sample < frameSize; sample += 4) {
+      let value = 0;
+      for (let channel = 0; channel < channelCount; channel++) value += channels[channel][offset + sample] || 0;
+      total += (value / channelCount) ** 2;
+    }
+    energy[frame] = total / Math.ceil(frameSize / 4);
+  }
+
+  const notes = [];
+  let baseline = 0;
+  let previousEnergy = 0;
+  let lastNoteMs = -300;
+  for (let frame = 1; frame < frameCount && notes.length < 500; frame++) {
+    const now = energy[frame];
+    const timeMs = frame * frameSize / sampleRate * 1000;
+    const threshold = Math.max(baseline * 1.32, 0.000002);
+    if (timeMs >= 650 && now > threshold && now > previousEnergy * 1.12 && timeMs - lastNoteMs >= 245) {
+      notes.push({ time: timeMs, lane: notes.length % 5, duration: 0, hit: false, missed: false });
+      lastNoteMs = timeMs;
+    }
+    baseline = baseline * 0.94 + now * 0.06;
+    previousEnergy = now;
+  }
+  return notes;
+}
+
+async function loadFile(file) {
+  if (!file) return;
+  if (file.size > 100 * 1024 * 1024) {
+    $("#songHint").textContent = "Le fichier doit faire moins de 100 Mo";
+    return;
+  }
+  $("#analyzing").hidden = false;
+  $("#analysisText").textContent = "Décodage de la musique…";
+  $("#startButton").disabled = true;
+  audioBuffer = undefined;
+  chart = [];
+  try {
+    const audio = getAudioContext();
+    audioBuffer = await audio.decodeAudioData(await file.arrayBuffer());
+    $("#analysisText").textContent = "Détection des notes…";
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    chart = analyzeAudio(audioBuffer);
+    $("#songName").textContent = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+    $("#songHint").textContent = chart.length >= 3
+      ? `${chart.length} notes détectées`
+      : "Peu de pulsations détectées — essaie une autre musique";
+    $("#startButton").disabled = chart.length < 3;
+  } catch (error) {
+    console.error("Impossible de charger cette musique", error);
+    audioBuffer = undefined;
+    $("#songName").textContent = "Format audio non pris en charge";
+    $("#songHint").textContent = "Choisis un autre fichier audio";
+  } finally {
+    $("#analyzing").hidden = true;
+  }
+}
+
+function createDemo() {
+  const sampleRate = 44100;
+  const notes = [
+    { time: 850, lane: 0, frequency: 261.63 },
+    { time: 1320, lane: 0, frequency: 261.63 },
+    { time: 1780, lane: 1, frequency: 293.66 },
+    { time: 2200, lane: 2, frequency: 329.63 },
+    { time: 2620, lane: 3, frequency: 293.66 },
+    { time: 3080, lane: 2, frequency: 261.63 },
+    { time: 3500, lane: 1, frequency: 329.63 },
+    { time: 3940, lane: 4, frequency: 293.66 },
+    { time: 4380, lane: 2, frequency: 261.63 },
+  ];
+  const buffer = getAudioContext().createBuffer(1, Math.ceil(sampleRate * 5.3), sampleRate);
+  const samples = buffer.getChannelData(0);
+  for (const note of notes) {
+    const start = Math.floor(note.time * sampleRate / 1000);
+    const length = Math.floor(0.24 * sampleRate);
+    for (let index = 0; index < length && start + index < samples.length; index++) {
+      const envelope = Math.min(1, index / 650, (length - index) / 1100);
+      const time = index / sampleRate;
+      samples[start + index] += envelope * 0.6 * (
+        Math.sin(2 * Math.PI * note.frequency * time) +
+        0.28 * Math.sin(4 * Math.PI * note.frequency * time)
+      );
+    }
+  }
+  return { buffer, notes: notes.map(({ time, lane }) => ({ time, lane, duration: 0, hit: false, missed: false })) };
+}
+
+function loadDemo() {
+  const demo = createDemo();
+  audioBuffer = demo.buffer;
+  chart = demo.notes;
+  $("#songName").textContent = "Démo — Au clair de la lune";
+  $("#songHint").textContent = `${chart.length} notes · démo intégrée`;
+  $("#startButton").disabled = false;
+}
+
+function setLaneSource(lane, source, isDown) {
+  const wasHeld = held[lane];
+  if (source === "keyboard") keyboardHeld[lane] = isDown;
+  else gamepadHeld[lane] = isDown;
+  held[lane] = keyboardHeld[lane] || gamepadHeld[lane];
+  if (!wasHeld && held[lane]) justPressed[lane] = true;
+}
+
+function updateGamepad() {
+  const pads = navigator.getGamepads?.() || [];
+  let strumNow = false;
+  for (const pad of pads) {
+    if (!pad) continue;
+    for (let lane = 0; lane < 5; lane++) {
+      setLaneSource(lane, "gamepad", Boolean(pad.buttons[lane]?.pressed));
+    }
+    strumNow ||= Boolean(pad.buttons[6]?.pressed || pad.buttons[7]?.pressed || pad.buttons[12]?.pressed || pad.buttons[13]?.pressed);
+  }
+  if (strumNow && !previousGamepadStrum) strumPressed = true;
+  previousGamepadStrum = strumNow;
+}
+
+function audioElapsedMs() {
+  return sourcePositionMs + (audioContext.currentTime - sourceStartedAt) * 1000;
+}
+
+function songPositionMs() {
+  return audioElapsedMs() - settings.offset;
+}
+
+function playFrom(positionMs) {
+  const source = audioContext.createBufferSource();
+  source.buffer = audioBuffer;
+  source.connect(audioContext.destination);
+  source.onended = () => {
+    if (audioSource === source && state === "playing") finishGame();
+  };
+  audioSource = source;
+  sourcePositionMs = positionMs;
+  sourceStartedAt = audioContext.currentTime;
+  source.start(0, positionMs / 1000);
+}
+
+async function startGame() {
+  if (!audioBuffer || chart.length < 3) return;
+  const audio = getAudioContext();
+  await audio.resume();
+  state = "playing";
+  score = combo = maxCombo = hits = misses = 0;
+  multiplier = 1;
+  sustainPoints = 0;
+  chart = chart.map((note) => ({ ...note, hit: false, missed: false }));
+  keyboardHeld.fill(false);
+  gamepadHeld.fill(false);
+  held.fill(false);
+  justPressed.fill(false);
+  strumPressed = false;
+  previousGamepadStrum = false;
+  showScreen("game");
+  $("#pauseButton").textContent = "Ⅱ";
+  resizeCanvas();
+  playFrom(0);
+  lastFrameAt = audio.currentTime;
+  updateHud();
+  cancelAnimationFrame(animationFrame);
+  animationFrame = requestAnimationFrame(gameLoop);
+}
+
+function resizeCanvas() {
+  const bounds = canvas.getBoundingClientRect();
+  const scale = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(bounds.width * scale);
+  canvas.height = Math.round(bounds.height * scale);
+  context.setTransform(scale, 0, 0, scale, 0, 0);
+}
+
+function gameLoop() {
+  if (state !== "playing") return;
+  updateGamepad();
+  const now = audioContext.currentTime;
+  const deltaMs = Math.min(80, Math.max(0, (now - lastFrameAt) * 1000));
+  lastFrameAt = now;
+  const songMs = songPositionMs();
+  const inputs = justPressed;
+  const strummed = strumPressed;
+  justPressed = Array(5).fill(false);
+  strumPressed = false;
+
+  for (const note of chart) {
+    if (note.hit || note.missed) continue;
+    if (songMs > note.time + hitWindowMs) {
+      note.missed = true;
+      misses++;
+      combo = 0;
+      multiplier = 1;
+      showHit("MISS", "#eb3d72");
+      continue;
+    }
+    const inputMatches = settings.strum ? strummed && held[note.lane] : inputs[note.lane];
+    if (inputMatches && Math.abs(note.time - songMs) <= hitWindowMs) judgeNote(note, Math.abs(note.time - songMs));
+  }
+
+  for (const note of chart) {
+    if (note.hit && note.duration > 0 && held[note.lane] && songMs >= note.time && songMs <= note.time + note.duration) {
+      sustainPoints += deltaMs * 0.08 * multiplier;
+    }
+  }
+  if (sustainPoints >= 1) {
+    const points = Math.floor(sustainPoints);
+    score += points;
+    sustainPoints -= points;
+  }
+
+  drawBoard(songMs);
+  updateHud();
+  animationFrame = requestAnimationFrame(gameLoop);
+}
+
+function judgeNote(note, errorMs) {
+  note.hit = true;
+  hits++;
+  combo++;
+  maxCombo = Math.max(maxCombo, combo);
+  multiplier = Math.min(4, 1 + Math.floor(combo / 10));
+  const tier = errorMs <= 22 ? 3 : errorMs <= 55 ? 2 : errorMs <= 100 ? 1 : 0;
+  score += [40, 80, 150, 250][tier] * multiplier;
+  showHit(["OK", "GOOD", "GREAT", "PERFECT"][tier], palettes[settings.palette][note.lane]);
+}
+
+function showHit(text, color) {
+  const label = $("#hitLabel");
+  label.textContent = text;
+  label.style.color = color;
+  label.classList.add("visible");
+  clearTimeout(hitLabelTimer);
+  hitLabelTimer = setTimeout(() => label.classList.remove("visible"), 180);
+}
+
+function drawBoard(songMs) {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  context.clearRect(0, 0, width, height);
+  context.fillStyle = "#090711";
+  context.fillRect(0, 0, width, height);
+  const laneWidth = Math.min(116, width * 0.16);
+  const boardWidth = laneWidth * 5;
+  const left = (width - boardWidth) / 2;
+  const touchLayout = matchMedia("(max-width: 850px), (pointer: coarse)").matches;
+  const hitY = height * (touchLayout ? 0.68 : 0.82);
+  const colors = palettes[settings.palette];
+
+  context.fillStyle = "#15111e";
+  context.fillRect(left - 12, 0, boardWidth + 24, height);
+  for (let lane = 0; lane < 5; lane++) {
+    const x = left + lane * laneWidth;
+    context.fillStyle = lane % 2 ? "rgba(255,255,255,.018)" : "rgba(255,255,255,.032)";
+    context.fillRect(x, 0, laneWidth, height);
+    context.strokeStyle = "rgba(255,255,255,.08)";
+    context.beginPath();
+    context.moveTo(x + laneWidth, 0);
+    context.lineTo(x + laneWidth, height);
+    context.stroke();
+    context.fillStyle = held[lane] ? colors[lane] : "rgba(255,255,255,.09)";
+    context.beginPath();
+    context.roundRect(x + laneWidth * 0.18, hitY - 25, laneWidth * 0.64, 50, 10);
+    context.fill();
+  }
+  context.strokeStyle = "rgba(255,255,255,.30)";
+  context.lineWidth = 2;
+  context.beginPath();
+  context.moveTo(left, hitY);
+  context.lineTo(left + boardWidth, hitY);
+  context.stroke();
+
+  for (const note of chart) {
+    if (note.hit || note.missed) continue;
+    const remaining = note.time - songMs;
+    if (remaining < -hitWindowMs || remaining > travelTimeMs) continue;
+    const y = hitY - remaining / travelTimeMs * (hitY - 68);
+    const lane = note.lane;
+    const x = left + lane * laneWidth + laneWidth * 0.15;
+    context.shadowBlur = 18;
+    context.shadowColor = colors[lane];
+    context.fillStyle = colors[lane];
+    context.beginPath();
+    context.roundRect(x, y - 20, laneWidth * 0.70, 40, 10);
+    context.fill();
+    context.shadowBlur = 0;
+  }
+}
+
+function updateHud() {
+  $("#score").textContent = score.toLocaleString("fr-FR");
+  $("#combo").textContent = `${combo}×`;
+  $("#multiplier").textContent = `x${multiplier}`;
+}
+
+function finishGame() {
+  if (state !== "playing") return;
+  state = "result";
+  cancelAnimationFrame(animationFrame);
+  $("#pauseButton").hidden = true;
+  const accuracy = chart.length ? Math.round(hits / chart.length * 100) : 0;
+  $("#resultTitle").textContent = accuracy >= 90 ? "Legendary!" : accuracy >= 70 ? "Nice run!" : "Keep going!";
+  $("#finalScore").textContent = score.toLocaleString("fr-FR");
+  $("#accuracy").textContent = `${accuracy}%`;
+  $("#maxCombo").textContent = maxCombo;
+  showScreen("result");
+}
+
+function togglePause() {
+  if (state === "playing") {
+    sourcePositionMs = audioElapsedMs();
+    state = "paused";
+    audioSource.stop();
+    $("#pauseButton").textContent = "▶";
+    cancelAnimationFrame(animationFrame);
+    return;
+  }
+  if (state === "paused") {
+    state = "playing";
+    playFrom(sourcePositionMs);
+    lastFrameAt = audioContext.currentTime;
+    $("#pauseButton").textContent = "Ⅱ";
+    animationFrame = requestAnimationFrame(gameLoop);
+  }
+}
+
+function setupTouchControls() {
+  const container = $("#touchControls");
+  for (let lane = 0; lane < 5; lane++) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "touch-lane";
+    button.dataset.lane = String(lane);
+    button.style.setProperty("--lane-color", palettes[settings.palette][lane]);
+    button.setAttribute("aria-label", `Frette ${lane + 1}`);
+    button.textContent = String(lane + 1);
+    container.append(button);
+  }
+  const strum = document.createElement("button");
+  strum.type = "button";
+  strum.className = "touch-strum";
+  strum.dataset.strum = "true";
+  strum.setAttribute("aria-label", "Gratter");
+  strum.textContent = "↕";
+  container.append(strum);
+  container.addEventListener("pointerdown", (event) => {
+    const target = event.target.closest("button");
+    if (!target || state !== "playing") return;
+    event.preventDefault();
+    target.setPointerCapture(event.pointerId);
+    if (target.dataset.lane !== undefined) setLaneSource(Number(target.dataset.lane), "keyboard", true);
+    if (target.dataset.strum) strumPressed = true;
+  });
+  const release = (event) => {
+    const target = event.target.closest("button");
+    if (!target) return;
+    if (target.dataset.lane !== undefined) setLaneSource(Number(target.dataset.lane), "keyboard", false);
+  };
+  container.addEventListener("pointerup", release);
+  container.addEventListener("pointercancel", release);
+}
+
+window.addEventListener("keydown", (event) => {
+  if (state !== "playing") return;
+  const lane = laneKeys.indexOf(event.key);
+  if (lane >= 0) {
+    event.preventDefault();
+    setLaneSource(lane, "keyboard", true);
+  }
+  if ((event.key === "Enter" || event.key === " ") && !event.repeat) {
+    strumHeld = true;
+    strumPressed = true;
+  }
+  if (event.key === "Escape") {
+    event.preventDefault();
+    togglePause();
+  }
+});
+window.addEventListener("keyup", (event) => {
+  const lane = laneKeys.indexOf(event.key);
+  if (lane >= 0) setLaneSource(lane, "keyboard", false);
+  if (event.key === "Enter" || event.key === " ") strumHeld = false;
+});
+window.addEventListener("blur", () => {
+  keyboardHeld.fill(false);
+  gamepadHeld.fill(false);
+  held.fill(false);
+  if (state === "playing") togglePause();
+});
+window.addEventListener("resize", () => {
+  if (state === "playing") resizeCanvas();
+});
+
+$("#audioFile").addEventListener("change", (event) => loadFile(event.target.files[0]));
+const uploadZone = $("#uploadZone");
+for (const name of ["dragenter", "dragover"]) {
+  uploadZone.addEventListener(name, (event) => {
+    event.preventDefault();
+    uploadZone.classList.add("dragging");
+  });
+}
+for (const name of ["dragleave", "drop"]) {
+  uploadZone.addEventListener(name, (event) => {
+    event.preventDefault();
+    uploadZone.classList.remove("dragging");
+  });
+}
+uploadZone.addEventListener("drop", (event) => {
+  event.preventDefault();
+  loadFile(event.dataTransfer.files[0]);
+});
+$("#demoButton").addEventListener("click", loadDemo);
+$("#startButton").addEventListener("click", startGame);
+$("#replayButton").addEventListener("click", startGame);
+$("#menuButton").addEventListener("click", () => {
+  audioSource?.stop();
+  state = "menu";
+  $("#pauseButton").hidden = true;
+  showScreen("menu");
+});
+$("#pauseButton").addEventListener("click", togglePause);
+$("#settingsButton").addEventListener("click", () => {
+  $("#offsetInput").value = settings.offset;
+  $("#offsetOutput").textContent = `${settings.offset} ms`;
+  $("#strumInput").checked = settings.strum;
+  $("#paletteInput").value = settings.palette;
+  $("#settingsDialog").showModal();
+});
+$("#offsetInput").addEventListener("input", (event) => {
+  settings.offset = Number(event.target.value);
+  $("#offsetOutput").textContent = `${settings.offset} ms`;
+  localStorage.setItem("r2d2-offset", String(settings.offset));
+});
+$("#strumInput").addEventListener("change", (event) => {
+  settings.strum = event.target.checked;
+  localStorage.setItem("r2d2-strum", String(settings.strum));
+});
+$("#paletteInput").addEventListener("change", (event) => {
+  settings.palette = Number(event.target.value);
+  localStorage.setItem("r2d2-palette", String(settings.palette));
+  for (const button of $("#touchControls").querySelectorAll(".touch-lane")) {
+    button.style.setProperty("--lane-color", palettes[settings.palette][Number(button.dataset.lane)]);
+  }
+});
+setupTouchControls();

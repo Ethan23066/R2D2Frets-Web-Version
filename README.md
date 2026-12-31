@@ -1,26 +1,27 @@
 # R2D2Frets Web Version
 
-Portage navigateur de [R2D2Frets](https://github.com/Ethan23066/R2D2Frets).
+Portage navigateur de [R2D2Frets](https://github.com/Ethan23066/R2D2Frets), pensé pour être hébergé gratuitement sur GitHub Pages. Le jeu est exécuté dans le navigateur avec HTML, CSS, Canvas et Web Audio ; aucun serveur PHP n'est requis en production.
 
-Cette version utilise HTML, CSS, Canvas, Web Audio et l'API Gamepad. Une musique chargée depuis l'appareil est décodée puis analysée pour produire automatiquement une partition jouable.
+## Jouer
 
-## Fonctionnalités
+Charge un fichier audio local (MP3, WAV, OGG, M4A ou autre format décodable par le navigateur), puis démarre la partie. Le fichier reste sur l'appareil : il n'est pas envoyé au dépôt.
 
-- Chargement local de fichiers MP3, WAV, OGG, M4A et FLAC pris en charge par le navigateur
-- Génération automatique de notes sans serveur ni IA externe
-- Contrôle clavier avec les touches `1` à `5`
-- Support des manettes USB via la Web Gamepad API
-- Mode gratte, décalage audio et palettes de couleurs
-- Hébergement statique via GitHub Pages
+- Clavier : touches `1` à `5` ; `Entrée` ou `Espace` pour gratter en mode gratte
+- Manette : boutons de façade pour les frettes, gâchettes ou croix directionnelle pour gratter
+- Mobile : commandes tactiles
+- Paramètres : décalage audio, mode gratte et palettes de couleurs
+- Bouton « Essayer la démo » : morceau synthétisé localement, sans téléchargement
 
-## Développement local
+## Lancer en local avec PHP
+
+PHP sert les fichiers statiques localement ; le jeu lui-même reste côté navigateur.
 
 ```bash
-python3 -m http.server 8080
+php -S 127.0.0.1:8080
 ```
 
-Puis ouvrir `http://localhost:8080`.
+Puis ouvre <http://127.0.0.1:8080>.
 
-## Publication
+## Publication GitHub Pages
 
-À chaque push sur `main`, le workflow GitHub Actions publie automatiquement le contenu à l'URL GitHub Pages du dépôt.
+Le dépôt doit être autorisé à publier Pages via **Settings → Pages → Build and deployment → GitHub Actions**. Une fois cette source activée, chaque push sur `main` déclenche le workflow de déploiement. GitHub Pages ne peut pas exécuter de scripts PHP côté serveur.
